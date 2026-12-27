@@ -155,6 +155,22 @@ export function checkLoader(src) {
   return failures;
 }
 
+/**
+ * The result for a Chrome major with no SDK at <major> or <major>-1. Google uploads each SDK around the time that major
+ * reaches beta, so a dev or beta Chrome can be ahead of it for a while: that is a warning. For Chrome stable, a shipped
+ * Electron or a requested major it is a failure, because pages there get the unversioned SDK, which speaks another envelope.
+ */
+export function unpublished(major, labels, stableMajor, tried) {
+  const missing = `no clank SDK is published for ${tried.join(" or ")}`;
+  const early = stableMajor !== null && major > stableMajor && labels.every((l) => l === "beta" || l === "dev");
+  return {
+    failures: early ? [] : [missing],
+    warnings: early ? [`${missing} yet; Chrome ${major} is ahead of stable ${stableMajor}, so this is checked again on the next run`] : [],
+    notes: [],
+    served: null,
+  };
+}
+
 async function get(url, { allow404 = false } = {}) {
   let last;
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -222,11 +238,13 @@ async function main() {
   const targets = new Map(); // major -> labels
   const add = (major, label) => targets.set(major, [...(targets.get(major) ?? []), label]);
   const setup = [];
+  let stableMajor = null;
   for (const m of opts.majors) add(m, "requested");
   if (opts.channels) {
     for (const ch of ["stable", "beta", "dev"]) {
       const { major, version } = await chromeMajor(ch);
       add(major, ch);
+      if (ch === "stable") stableMajor = major;
       setup.push(`Chrome ${ch}: ${version}`);
     }
   }
@@ -267,7 +285,7 @@ async function main() {
     const r = await fetchFor(major);
     const labels = targets.get(major).join(", ");
     if (r.src === null) {
-      results.push({ major, labels, failures: [`no clank SDK is published for ${r.tried.join(" or ")}`], warnings: [], notes: [], served: null });
+      results.push({ major, labels, ...unpublished(major, targets.get(major), stableMajor, r.tried) });
       continue;
     }
     const c = check(r.src, baseline);
@@ -318,7 +336,8 @@ function render({ setup, loaderFailures, results, unversioned, baseline }) {
   t.push(`Loader: ${loaderFailures.length ? "FAIL" : "ok"}`);
   m.push(`- Loader (${LOADER_URL}): ${loaderFailures.length ? "**FAIL**" : "ok"}`);
   section("loader", loaderFailures, "FAIL");
-  const common = results.length > 1 ? results[0].notes.filter((n) => results.every((r) => r.notes.includes(n))) : [];
+  const checked = results.filter((r) => r.served !== null);
+  const common = checked.length > 1 ? checked[0].notes.filter((n) => checked.every((r) => r.notes.includes(n))) : [];
   for (const r of results) {
     const state = r.failures.length ? "FAIL" : r.warnings.length ? "warn" : "ok";
     const served = r.served === null ? "none" : `clank ${r.served}, ${r.bytes} bytes, sha256 ${r.sha}`;
@@ -329,8 +348,8 @@ function render({ setup, loaderFailures, results, unversioned, baseline }) {
     section("n", r.notes.filter((n) => !common.includes(n)), "note");
   }
   if (common.length > 0) {
-    t.push("Notes that apply to every target:");
-    m.push("- Notes that apply to every target:");
+    t.push("Notes that apply to every SDK checked:");
+    m.push("- Notes that apply to every SDK checked:");
     section("c", common, "note");
   }
   if (unversioned) {
