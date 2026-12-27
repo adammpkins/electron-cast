@@ -164,7 +164,8 @@ On Linux it needs a display (`xvfb-run`) and Electron's sandbox helper allowed. 
 Google can change its Cast sender SDK per Chrome major without an electron-cast release, and the stand-in depends on what the
 SDK sends. `npm run canary` (`tools/sdk-canary.mjs`) fetches the SDK for Chrome stable, beta and dev, and for the Chromium in
 Electron 45, and compares it with `tools/sdk-canary-baseline.json`. The downloaded JavaScript is only searched as text, never
-run. A weekly workflow opens an issue when it fails. Exit codes: 0 compatible, 1 incompatible, 2 could not run. Update the
+run. A weekly workflow opens an issue when it fails. Chrome dev or beta can be out before Google has uploaded its SDK; that is
+a warning, while a missing SDK for Chrome stable or for Electron's Chromium is a failure. Exit codes: 0 compatible, 1 incompatible, 2 could not run. Update the
 baseline deliberately, with `--update-baseline`, after reading what changed.
 
 ### The docs checks
